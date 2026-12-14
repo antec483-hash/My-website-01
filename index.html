@@ -1,0 +1,576 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0e14">
+  <link rel="icon" href="data:,">
+  <title>ANTUSD · Order Flow Simulator</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0e14;
+      --panel: #131722;
+      --line: #272d3a;
+      --text: #d3dbea;
+      --muted: #77849a;
+      --green: #2ecc71;
+      --red: #ef5350;
+      --blue: #5aa9ff;
+      --amber: #ffa726;
+      font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-width: 320px; min-height: 100vh; background: var(--bg); color: var(--text); }
+    button { color: inherit; background: #151c29; border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; font: inherit; cursor: pointer; transition: .15s ease; }
+    button:hover { background: #202a3a; border-color: #3a465b; }
+    button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+    button:active { transform: translateY(1px); }
+    .app { display: flex; flex-direction: column; gap: 10px; min-height: 100vh; padding: 12px; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
+    .brand { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+    .brand h1 { margin: 0; color: #eef4ff; font: 700 16px/1.2 ui-monospace, monospace; letter-spacing: .08em; }
+    .subtitle { color: var(--muted); font-size: 11px; }
+    .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 12px var(--green); animation: pulse 1.6s infinite; }
+    @keyframes pulse { 50% { opacity: .3; } }
+    .toolbar, .segment { display: flex; align-items: center; gap: 6px; }
+    .toolbar { flex-wrap: wrap; justify-content: flex-end; }
+    .segment { gap: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; }
+    .segment button { border: 0; border-right: 1px solid var(--line); border-radius: 0; }
+    .segment button:last-child { border-right: 0; }
+    .segment .active { background: #26334b; color: #fff; }
+    .segment [data-regime="bull"].active, .buy { color: var(--green); }
+    .segment [data-regime="bear"].active, .sell { color: var(--red); }
+    .buy { border-color: #1d7a4d; background: #12301f; font-weight: 700; min-width: 100px; }
+    .sell { border-color: #8e3432; background: #34161a; font-weight: 700; min-width: 100px; }
+    .pump { color: var(--green); border-color: #1d7a4d; }
+    .dump { color: var(--red); border-color: #8e3432; }
+    .panel { position: relative; overflow: hidden; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+    .account { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; padding: 9px 12px; }
+    .account-stats { display: flex; flex: 1; flex-wrap: wrap; gap: 8px 20px; }
+    .metric span { display: block; color: var(--muted); font-size: 10px; letter-spacing: .07em; text-transform: uppercase; }
+    .metric strong { color: #eef4ff; font-size: 14px; font-variant-numeric: tabular-nums; }
+    .order { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+    .order-label { color: var(--muted); font-size: 10px; text-transform: uppercase; }
+    .order .segment button { padding: 6px 8px; }
+    #message { color: #ffb74d; font-size: 11px; }
+    main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 10px; min-height: 650px; }
+    .left { display: grid; grid-template-rows: minmax(360px, 1fr) 160px; gap: 10px; min-height: 0; }
+    .right { display: grid; grid-template-rows: minmax(240px, auto) minmax(260px, 1fr); gap: 10px; min-height: 0; }
+    canvas { display: block; width: 100%; height: 100%; }
+    #chart { cursor: crosshair; }
+    .chart-panel { min-height: 360px; }
+    .drawbar { position: absolute; z-index: 2; top: 54px; left: 8px; display: grid; gap: 3px; padding: 4px; background: #171d29e8; border: 1px solid var(--line); border-radius: 6px; }
+    .drawbar button { width: 28px; height: 27px; padding: 0; border: 0; background: transparent; color: #a7b3c5; }
+    .drawbar button.active { background: #2962ff; color: white; }
+    .stats { overflow: auto; padding: 8px 10px; }
+    .section-label { margin: 7px 0 3px; color: #62728a; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; }
+    .row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid #1b2231; }
+    .row span { color: var(--muted); }
+    .row strong { text-align: right; font-weight: 600; }
+    .positive { color: var(--green) !important; }
+    .negative { color: var(--red) !important; }
+    .amber { color: var(--amber) !important; }
+    .blue { color: var(--blue) !important; }
+    .purple { color: #b06bd6 !important; }
+    .disclaimer { margin-top: 9px; padding-top: 7px; border-top: 1px dashed var(--line); color: #64728a; font-size: 10px; line-height: 1.6; }
+    .banner { position: absolute; z-index: 3; top: 13px; left: 50%; padding: 7px 12px; border: 1px solid currentColor; border-radius: 7px; background: #10141deF; font-weight: 700; opacity: 0; pointer-events: none; transform: translate(-50%, -5px); transition: .2s; white-space: nowrap; }
+    .banner.show { opacity: 1; transform: translate(-50%, 0); }
+    .banner.up { color: var(--green); }
+    .banner.down { color: var(--red); }
+    .close-position { margin-left: 6px; padding: 0 4px; border: 1px solid var(--line); border-radius: 3px; color: #9aa8bb; cursor: pointer; }
+    @media (max-width: 920px) {
+      header { align-items: flex-start; flex-direction: column; }
+      .toolbar { justify-content: flex-start; width: 100%; }
+      main { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+      .left { grid-template-rows: 430px 150px; }
+      .right { grid-template-rows: auto 360px; }
+      .stats { max-height: 480px; }
+    }
+    @media (max-width: 560px) {
+      .app { gap: 7px; padding: 7px; }
+      .subtitle { display: none; }
+      .toolbar { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; padding-bottom: 3px; }
+      .toolbar > * { flex: none; }
+      .toolbar button { padding: 6px 8px; font-size: 11px; }
+      .account { padding: 8px; }
+      .account-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+      .metric strong { font-size: 12px; }
+      .order { width: 100%; }
+      .order .segment button { padding: 6px; }
+      .left { grid-template-rows: 400px 140px; }
+      .drawbar { top: 50px; left: 5px; }
+      .banner { max-width: 90%; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand"><span class="live-dot" aria-hidden="true"></span><h1>ANTUSD</h1><span class="subtitle">Order Flow · HVN · Options Simulator</span></div>
+      <div class="toolbar">
+        <div class="segment" id="regimes" aria-label="Market regime">
+          <button data-regime="auto" class="active">Auto</button><button data-regime="bull">🐂 Bulls</button><button data-regime="bear">🐻 Bears</button><button data-regime="range">⚖ Range</button>
+        </div>
+        <button id="sweepHigh">💥 Sweep Highs</button><button id="sweepLow">💥 Sweep Lows</button>
+        <button id="pump" class="pump">🐦 Tweet ▲ PUMP</button><button id="dump" class="dump">🐦 Tweet ▼ DUMP</button>
+        <button id="play">Pause</button><button id="speed">1×</button><button id="regenerate">Regenerate</button>
+      </div>
+    </header>
+    <section class="panel account">
+      <div class="account-stats">
+        <div class="metric"><span>Balance</span><strong id="balance">$100,000.00</strong></div>
+        <div class="metric"><span>Equity</span><strong id="equity">$100,000.00</strong></div>
+        <div class="metric"><span>Floating P&amp;L</span><strong id="floating">$0.00</strong></div>
+        <div class="metric"><span>Margin used</span><strong id="margin">$0.00</strong></div>
+        <div class="metric"><span>Free margin</span><strong id="free">$100,000.00</strong></div>
+        <div class="metric"><span>Margin level</span><strong id="level">—</strong></div>
+      </div>
+      <div class="order"><span class="order-label">Lots</span>
+        <div class="segment" id="lots"><button data-lots=".01">0.01</button><button data-lots=".1">0.1</button><button data-lots="1" class="active">1</button><button data-lots="10">10</button><button data-lots="50">50</button><button data-lots="100">100</button></div>
+        <button class="sell" id="sell">SELL <span></span></button><button class="buy" id="buy">BUY <span></span></button>
+        <button id="closeAll">Close All</button><button id="resetBalance">Reset Balance</button><span id="message" role="status"></span>
+      </div>
+    </section>
+    <main>
+      <section class="left">
+        <div class="panel chart-panel"><canvas id="chart" aria-label="Simulated ANTUSD candlestick chart"></canvas>
+          <div class="drawbar" aria-label="Chart tools"><button data-tool="cursor" class="active" title="Cursor / pan">✥</button><button data-tool="trend" title="Draw trend line">╱</button><button data-tool="hline" title="Horizontal price line">━</button><button id="zoomIn" title="Zoom in">＋</button><button id="zoomOut" title="Zoom out">－</button><button id="zoomReset" title="Reset zoom">⤢</button></div>
+          <div id="banner" class="banner" role="status"></div>
+        </div>
+        <div class="panel"><canvas id="delta" aria-label="Order flow delta and cumulative volume delta"></canvas></div>
+      </section>
+      <aside class="right">
+        <section class="panel stats" id="stats" aria-live="polite"></section>
+        <div class="panel"><canvas id="options" aria-label="Simulated options open interest ladder"></canvas></div>
+      </aside>
+    </main>
+  </div>
+  <script>
+    "use strict";
+    const $ = (selector) => document.querySelector(selector);
+    const $$ = (selector) => [...document.querySelectorAll(selector)];
+    const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+    const randn = () => Math.sqrt(-2 * Math.log(Math.random() || 1e-10)) * Math.cos(2 * Math.PI * Math.random());
+    const fmt = (n, d = 2) => Number(n).toFixed(d);
+    const money = (n, sign = false) => `${n < 0 ? "-" : sign && n > 0 ? "+" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const cfg = { floor: 50, ceiling: 5000, bars: 180, contract: 100, leverage: 100 };
+    const palette = { bg: "#131722", grid: "#202531", text: "#7d8798", green: "#26a69a", red: "#ef5350", blue: "#5aa9ff", amber: "#ffa726", purple: "#b06bd6" };
+    const state = {
+      candles: [], regime: "auto", playing: true, speed: 1, elapsed: 0, lastFrame: 0,
+      viewCount: 150, viewOffset: 0, hover: null, tool: "cursor", draft: null, drawings: [],
+      queue: [], mark: null, positions: [], closed: [], balance: 100000, lots: 1, nextId: 1,
+      anchor: 330, rangeMid: 330, volatility: 1, bannerTimer: 0
+    };
+    const regimes = {
+      auto: { name: "AUTO", drift: 0, vol: 1, reversion: .002 },
+      bull: { name: "BULLS CONTROL", drift: .23, vol: 1.1, reversion: .0003 },
+      bear: { name: "BEARS CONTROL", drift: -.23, vol: 1.15, reversion: .0003 },
+      range: { name: "CONSOLIDATION", drift: 0, vol: .58, reversion: .04 }
+    };
+
+    function makeCandle(prev) {
+      const open = prev ? prev.close : 330;
+      const scale = open / 330;
+      if (Math.random() < .012) state.volatility = .6 + Math.random() * 1.9;
+      state.volatility += (1 - state.volatility) * .04;
+      state.anchor = clamp(state.anchor + (Math.random() - .5) * 1.6 * scale + .003 * (open - state.anchor), cfg.floor, cfg.ceiling);
+      if (state.regime === "range") state.rangeMid += randn() * .35 * scale;
+      const r = regimes[state.regime] || regimes.auto;
+      const sigma = 3.2 * scale * state.volatility * r.vol;
+      const target = state.regime === "range" ? state.rangeMid : state.anchor;
+      let close = clamp(open + r.reversion * (target - open) + r.drift * sigma + randn() * sigma, cfg.floor + .5, cfg.ceiling - .5);
+      if (Math.random() < .01) close = clamp(close + (Math.random() < .5 ? -1 : 1) * (9 + Math.random() * 14) * scale, cfg.floor + .5, cfg.ceiling - .5);
+      const high = Math.min(cfg.ceiling, Math.max(open, close) + Math.abs(randn()) * sigma * (.35 + Math.random() * .9));
+      const low = Math.max(cfg.floor, Math.min(open, close) - Math.abs(randn()) * sigma * (.35 + Math.random() * .9));
+      const volume = Math.round((650 + Math.random() * 550) * state.volatility * r.vol * (1 + (high - low) / (45 * scale)));
+      const buyFraction = clamp(.5 + r.drift * .3 + ((close - open) / Math.max(high - low, .1)) * .3 + (Math.random() - .5) * .1, .06, .94);
+      return { open, high, low, close, volume, delta: volume * (2 * buyFraction - 1), time: Date.now() };
+    }
+
+    function profile() {
+      const bars = state.candles.slice(-200);
+      let low = Math.min(...bars.map(b => b.low)), high = Math.max(...bars.map(b => b.high));
+      const step = Math.max((high - low) / 40, .1);
+      low -= step;
+      const bins = new Float64Array(40);
+      for (const b of bars) {
+        const first = clamp(Math.floor((b.low - low) / step), 0, 39);
+        const last = clamp(Math.floor((b.high - low) / step), 0, 39);
+        for (let i = first; i <= last; i++) bins[i] += b.volume / (last - first + 1);
+      }
+      let poc = 0;
+      for (let i = 1; i < bins.length; i++) if (bins[i] > bins[poc]) poc = i;
+      const mean = bins.reduce((a, b) => a + b, 0) / bins.length;
+      const hvn = [];
+      for (let i = 1; i < bins.length - 1; i++) if (bins[i] > bins[i - 1] && bins[i] >= bins[i + 1] && bins[i] > mean * 1.35) hvn.push(low + (i + .5) * step);
+      return { low, high, step, bins, poc: low + (poc + .5) * step, hvn };
+    }
+    function currentPrice() { return state.candles[state.candles.length - 1]?.close || 330; }
+    function account() {
+      const price = currentPrice();
+      const floating = state.positions.reduce((sum, p) => sum + (price - p.entry) * p.side * p.lots * cfg.contract, 0);
+      const used = state.positions.reduce((sum, p) => sum + p.entry * p.lots * cfg.contract / cfg.leverage, 0);
+      return { price, floating, used, equity: state.balance + floating, free: state.balance + floating - used, level: used ? (state.balance + floating) / used * 100 : null };
+    }
+    function showBanner(text, direction = "up") {
+      const el = $("#banner");
+      el.textContent = text;
+      el.className = `banner show ${direction}`;
+      clearTimeout(state.bannerTimer);
+      state.bannerTimer = setTimeout(() => el.classList.remove("show"), 4200);
+    }
+    function closeTrade(id) {
+      const index = state.positions.findIndex(p => p.id === id);
+      if (index < 0) return;
+      const p = state.positions.splice(index, 1)[0];
+      const pnl = (currentPrice() - p.entry) * p.side * p.lots * cfg.contract;
+      state.balance = Math.max(0, state.balance + pnl);
+      state.closed.push({ ...p, pnl });
+      if (state.closed.length > 300) state.closed.shift();
+    }
+    function openTrade(side) {
+      const a = account(), required = state.lots * cfg.contract * a.price / cfg.leverage;
+      if (required > a.free) { $("#message").textContent = `Not enough margin (${money(required)} required).`; return; }
+      state.positions.push({ id: state.nextId++, side, lots: state.lots, entry: a.price });
+      $("#message").textContent = "";
+      renderAccount();
+      drawStats();
+    }
+    function renderAccount() {
+      const a = account();
+      const values = { balance: money(state.balance), equity: money(a.equity), floating: money(a.floating, true), margin: money(a.used), free: money(Math.max(0, a.free)), level: a.level == null ? "—" : `${Math.round(a.level)}%` };
+      for (const [id, value] of Object.entries(values)) {
+        const el = document.getElementById(id);
+        el.textContent = value;
+        if (id === "floating" || id === "equity") el.className = (id === "floating" ? a.floating : a.equity - state.balance) >= 0 ? "positive" : "negative";
+      }
+      $("#sell span").textContent = fmt(a.price, 1);
+      $("#buy span").textContent = fmt(a.price, 1);
+    }
+    function triggerShock(direction) {
+      const price = currentPrice();
+      const move = direction * Math.min(price * (.3 + Math.random() * .15), direction > 0 ? cfg.ceiling - price : price - cfg.floor);
+      state.queue = [.42, .28, .18, .12].map(weight => move * weight);
+      state.anchor = clamp(state.anchor + move * .5, cfg.floor, cfg.ceiling);
+      showBanner(`TWEET SHOCK ${direction > 0 ? "▲ PUMP" : "▼ DUMP"}  ${Math.round(Math.abs(move) * 10)} pips incoming`, direction > 0 ? "up" : "down");
+      state.playing = true;
+      $("#play").textContent = "Pause";
+    }
+    function triggerSweep(direction) {
+      const bars = state.candles.slice(-40);
+      const level = direction > 0 ? Math.max(...bars.map(b => b.high)) : Math.min(...bars.map(b => b.low));
+      const price = currentPrice(), atr = Math.max(2, (Math.max(...bars.map(b => b.high)) - Math.min(...bars.map(b => b.low))) / 10);
+      const spike = level + direction * atr * 1.8;
+      const reversal = level - direction * atr * .65;
+      const closes = [price + (level - price) * .4, level - direction * atr * .15, reversal, reversal - direction * atr, reversal - direction * atr * 2];
+      state.queue = closes.map((close, i) => ({ close: clamp(close, cfg.floor + 1, cfg.ceiling - 1), level, spike, direction, volume: i === 2 ? 6000 : 1600, delta: -direction * (i === 2 ? 2400 : 500) }));
+      state.mark = level;
+      showBanner(`LIQUIDITY SWEEP — ${direction > 0 ? "highs swept, reversal down" : "lows swept, reversal up"}`, "down");
+      state.playing = true;
+      $("#play").textContent = "Pause";
+    }
+    function tick() {
+      const previous = state.candles.at(-1);
+      let candle;
+      if (state.queue.length) {
+        const scripted = state.queue.shift();
+        if (typeof scripted === "number") {
+          const close = clamp(previous.close + scripted, cfg.floor + .5, cfg.ceiling - .5);
+          const range = Math.abs(close - previous.close);
+          candle = { open: previous.close, close, high: Math.max(previous.close, close) + range * .1, low: Math.min(previous.close, close) - range * .1, volume: 5500, delta: Math.sign(scripted) * 3600, time: Date.now() };
+        } else {
+          const close = scripted.close, wick = Math.abs(scripted.spike - scripted.level);
+          candle = { open: previous.close, close, high: scripted.direction > 0 ? Math.max(previous.close, close, scripted.spike) : Math.max(previous.close, close) + wick * .1, low: scripted.direction < 0 ? Math.min(previous.close, close, scripted.spike) : Math.min(previous.close, close) - wick * .1, volume: scripted.volume, delta: scripted.delta, time: Date.now() };
+        }
+      } else candle = makeCandle(previous);
+      candle.cvd = previous.cvd + candle.delta;
+      candle.atr = (previous.atr * 13 + candle.high - candle.low) / 14;
+      state.candles.push(candle);
+      if (state.candles.length > 1200) state.candles.splice(0, 200);
+      if (state.viewOffset > 0) state.viewOffset++;
+      const a = account();
+      if (a.used > 0 && a.equity / a.used < .5) {
+        for (const p of [...state.positions]) closeTrade(p.id);
+        showBanner("MARGIN CALL — all positions closed", "down");
+      }
+      draw();
+    }
+
+    function canvasContext(canvas) {
+      const rect = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+      const width = Math.max(1, rect.width), height = Math.max(1, rect.height);
+      if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+      }
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { ctx, width, height };
+    }
+    function visible() {
+      const end = state.candles.length - Math.round(state.viewOffset);
+      const start = Math.max(0, end - state.viewCount);
+      return state.candles.slice(start, end).map((bar, i) => ({ bar, index: start + i }));
+    }
+    let chartTransform = null;
+    function drawChart() {
+      const canvas = $("#chart"), { ctx, width, height } = canvasContext(canvas);
+      ctx.fillStyle = palette.bg; ctx.fillRect(0, 0, width, height);
+      const pad = { left: 12, right: width < 500 ? 58 : 78, top: 42, bottom: 23 };
+      const plotW = width - pad.left - pad.right, plotH = height - pad.top - pad.bottom;
+      const data = visible();
+      if (data.length < 2 || plotW < 40 || plotH < 50) return;
+      const min = Math.min(...data.map(x => x.bar.low)), max = Math.max(...data.map(x => x.bar.high));
+      const span = Math.max(max - min, 1), low = min - span * .18, high = max + span * .12;
+      const stepX = plotW / (data.length + 5), xAt = i => pad.left + (i + .5) * stepX;
+      const yAt = price => pad.top + (high - price) / (high - low) * plotH;
+      chartTransform = { pad, plotW, plotH, stepX, xAt, yAt, low, high, start: data[0].index };
+      ctx.save(); ctx.beginPath(); ctx.rect(pad.left, pad.top, plotW, plotH); ctx.clip();
+      ctx.strokeStyle = palette.grid; ctx.lineWidth = 1;
+      for (let i = 0; i <= 7; i++) {
+        const y = pad.top + plotH * i / 7;
+        ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(pad.left + plotW, y); ctx.stroke();
+        ctx.fillStyle = palette.text; ctx.font = "10px ui-monospace, monospace"; ctx.textAlign = "left";
+        ctx.fillText(fmt(high - (high - low) * i / 7, 1), pad.left + plotW + 7, y + 3);
+      }
+      for (let i = 0; i < data.length; i += Math.ceil(data.length / 8)) {
+        const x = xAt(i); ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, pad.top + plotH); ctx.stroke();
+      }
+      ctx.fillStyle = "#d1d4dc0b"; ctx.font = "bold 62px Arial"; ctx.textAlign = "center"; ctx.fillText("ANTUSD", pad.left + plotW / 2, pad.top + plotH / 2);
+      ctx.font = "11px Arial"; ctx.fillText("Simulated · 15m", pad.left + plotW / 2, pad.top + plotH / 2 + 23);
+      const p = profile();
+      for (let i = 0; i < p.bins.length; i++) {
+        const y = yAt(p.low + (i + 1) * p.step), binHeight = Math.max(1, plotH / p.bins.length);
+        const length = (p.bins[i] / Math.max(...p.bins)) * plotW * .16;
+        ctx.fillStyle = Math.abs(p.low + (i + .5) * p.step - p.poc) < p.step ? "#ffd54f80" : "#6f8db52e";
+        ctx.fillRect(pad.left + plotW - length, y, length, binHeight);
+      }
+      const maxVolume = Math.max(...data.map(x => x.bar.volume));
+      for (let i = 0; i < data.length; i++) {
+        const b = data[i].bar, x = xAt(i), up = b.close >= b.open, color = up ? palette.green : palette.red;
+        ctx.fillStyle = up ? "#26a69a44" : "#ef535044";
+        const vh = b.volume / maxVolume * plotH * .12;
+        ctx.fillRect(x - stepX * .3, pad.top + plotH - vh, Math.max(1, stepX * .6), vh);
+        ctx.strokeStyle = color; ctx.fillStyle = color;
+        ctx.beginPath(); ctx.moveTo(x, yAt(b.high)); ctx.lineTo(x, yAt(b.low)); ctx.stroke();
+        const top = yAt(Math.max(b.open, b.close)), bottom = yAt(Math.min(b.open, b.close));
+        ctx.fillRect(x - Math.max(1, stepX * .29), top, Math.max(2, stepX * .58), Math.max(1, bottom - top));
+      }
+      const line = (price, color, dash = []) => { ctx.strokeStyle = color; ctx.setLineDash(dash); ctx.beginPath(); ctx.moveTo(pad.left, yAt(price)); ctx.lineTo(pad.left + plotW, yAt(price)); ctx.stroke(); ctx.setLineDash([]); };
+      line(p.poc, "#ffd54f99", [4, 4]);
+      for (const level of p.hvn) line(level, "#ffa72680", [3, 4]);
+      if (state.mark) line(state.mark, "#ffb74d", [5, 4]);
+      for (const drawing of state.drawings) {
+        ctx.strokeStyle = "#5b8cff"; ctx.lineWidth = 1.5;
+        if (drawing.type === "hline") line(drawing.price, "#5b8cff");
+        else { ctx.beginPath(); ctx.moveTo(drawing.x1, drawing.y1); ctx.lineTo(drawing.x2, drawing.y2); ctx.stroke(); }
+      }
+      const last = currentPrice(); line(last, "#dce6f5", [2, 3]);
+      for (const pos of state.positions) line(pos.entry, pos.side > 0 ? "#2ecc71" : "#ef5350", [5, 3]);
+      if (state.hover) {
+        const x = state.hover.x, y = state.hover.y;
+        ctx.strokeStyle = "#8590a0"; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, pad.top + plotH); ctx.moveTo(pad.left, y); ctx.lineTo(pad.left + plotW, y); ctx.stroke(); ctx.setLineDash([]);
+      }
+      ctx.restore();
+      ctx.strokeStyle = "#2a2e39"; ctx.beginPath(); ctx.moveTo(pad.left + plotW, pad.top); ctx.lineTo(pad.left + plotW, pad.top + plotH); ctx.stroke();
+      const candle = data.at(-1).bar;
+      ctx.fillStyle = "#d1d4dc"; ctx.font = "bold 12px Arial"; ctx.textAlign = "left";
+      ctx.fillText("ANTUSD · 15 · SIM", pad.left + 4, 17);
+      ctx.font = "10px Arial"; ctx.fillStyle = palette.text;
+      ctx.fillText(`O ${fmt(candle.open)}   H ${fmt(candle.high)}   L ${fmt(candle.low)}   C ${fmt(candle.close)}   Vol ${Math.round(candle.volume)}`, pad.left + 4, 33);
+      ctx.textAlign = "right"; ctx.fillStyle = state.regime === "bull" ? palette.green : state.regime === "bear" ? palette.red : palette.text;
+      ctx.fillText(`REGIME: ${regimes[state.regime].name}`, pad.left + plotW - 5, 17);
+      ctx.fillStyle = "#eaf1fb"; ctx.fillRect(pad.left + plotW + 1, yAt(last) - 8, pad.right - 2, 16);
+      ctx.fillStyle = "#10141b"; ctx.textAlign = "center"; ctx.fillText(fmt(last, 2), pad.left + plotW + pad.right / 2, yAt(last) + 3);
+    }
+    function drawDelta() {
+      const { ctx, width, height } = canvasContext($("#delta"));
+      ctx.clearRect(0, 0, width, height);
+      const data = visible(), pad = { left: 12, right: 75, top: 20, bottom: 8 };
+      if (data.length < 2) return;
+      const plotW = width - pad.left - pad.right, mid = height / 2;
+      const maxDelta = Math.max(1, ...data.map(x => Math.abs(x.bar.delta)));
+      ctx.strokeStyle = "#253044"; ctx.beginPath(); ctx.moveTo(pad.left, mid); ctx.lineTo(pad.left + plotW, mid); ctx.stroke();
+      const barW = plotW / (data.length + 5);
+      data.forEach((item, i) => {
+        const x = pad.left + (i + .5) * barW, h = Math.abs(item.bar.delta) / maxDelta * (height / 2 - 25);
+        ctx.fillStyle = item.bar.delta >= 0 ? "#2ecc71aa" : "#ef5350aa";
+        ctx.fillRect(x - Math.max(1, barW * .32), item.bar.delta >= 0 ? mid - h : mid, Math.max(2, barW * .64), Math.max(1, h));
+      });
+      ctx.fillStyle = "#8392a8"; ctx.font = "10px ui-monospace, monospace"; ctx.textAlign = "left";
+      ctx.fillText("ORDER FLOW  ·  DELTA", 12, 12);
+      const last = data.at(-1).bar;
+      ctx.fillStyle = last.delta >= 0 ? palette.green : palette.red; ctx.fillText(`Δ ${Math.round(last.delta)}`, pad.left + plotW + 7, 38);
+      ctx.fillStyle = palette.blue; ctx.fillText(`CVD ${Math.round(last.cvd)}`, pad.left + plotW + 7, 55);
+      ctx.fillStyle = palette.text; ctx.fillText(`Vol ${Math.round(last.volume)}`, pad.left + plotW + 7, 72);
+    }
+    function drawOptions() {
+      const { ctx, width, height } = canvasContext($("#options"));
+      ctx.clearRect(0, 0, width, height);
+      const left = 44, right = 12, top = 25, bottom = 10, center = currentPrice();
+      const step = Math.max(10, Math.round(center * .03 / 10) * 10);
+      const strikes = Array.from({ length: 28 }, (_, i) => Math.max(10, Math.round(center * 1.4 / step) * step - i * step));
+      const maxOi = Math.max(...strikes.map(k => Math.round(1300 * Math.exp(-(((k - center) / (center * .34)) ** 2)) + 300)));
+      const plotW = width - left - right, plotH = height - top - bottom, rowH = plotH / strikes.length, mid = left + plotW / 2;
+      ctx.font = "10px ui-monospace, monospace"; ctx.textBaseline = "middle"; ctx.textAlign = "center";
+      ctx.fillStyle = palette.red; ctx.fillText("PUT OI", left + plotW * .25, 12);
+      ctx.fillStyle = palette.green; ctx.fillText("CALL OI", left + plotW * .75, 12);
+      strikes.forEach((strike, i) => {
+        const y = top + rowH * (i + .5), oi = Math.round(1300 * Math.exp(-(((strike - center) / (center * .34)) ** 2)) + 250 + (i * 97 % 170));
+        const call = Math.round(oi * (.75 + (i * 13 % 40) / 100)), bar = plotW * .44 * oi / maxOi;
+        ctx.fillStyle = "#ef535088"; ctx.fillRect(mid - bar, y - rowH * .35, bar, rowH * .7);
+        ctx.fillStyle = "#2ecc7188"; ctx.fillRect(mid, y - rowH * .35, bar * call / oi, rowH * .7);
+        if (i % 4 === 0) { ctx.textAlign = "right"; ctx.fillStyle = "#718098"; ctx.fillText(String(strike), left - 6, y); }
+      });
+      ctx.strokeStyle = "#31394a"; ctx.beginPath(); ctx.moveTo(mid, top); ctx.lineTo(mid, top + plotH); ctx.stroke();
+      ctx.fillStyle = "#dce6f5"; ctx.textAlign = "center"; ctx.fillText(`▶ ${fmt(center, 1)} ◀`, mid, top + 8);
+      ctx.fillStyle = "#77849a"; ctx.textAlign = "left"; ctx.fillText("SIMULATED OPEN INTEREST", left + 4, height - 5);
+    }
+    function row(label, value, cls = "") {
+      return `<div class="row"><span>${label}</span><strong class="${cls}">${value}</strong></div>`;
+    }
+    function drawStats() {
+      const price = currentPrice(), candle = state.candles.at(-1), p = profile();
+      const realized = state.closed.reduce((sum, trade) => sum + trade.pnl, 0);
+      const openPositions = state.positions.map(pos => {
+        const pnl = (price - pos.entry) * pos.side * pos.lots * cfg.contract;
+        return `<div class="row"><span>#${pos.id} ${pos.side > 0 ? "BUY" : "SELL"} ${pos.lots} @ ${fmt(pos.entry, 1)}</span><strong class="${pnl >= 0 ? "positive" : "negative"}">${money(pnl, true)}<span class="close-position" data-close="${pos.id}" title="Close position"> ×</span></strong></div>`;
+      }).join("");
+      const wins = state.closed.filter(t => t.pnl > 0).length;
+      const html = `<div class="section-label">Your positions (${state.positions.length})</div>
+        ${openPositions || row("Open trades", "none — use BUY / SELL")}
+        ${row("Realized P&L", money(realized, true), realized >= 0 ? "positive" : "negative")}
+        ${row("Closed trades", `${state.closed.length} (${state.closed.length ? Math.round(wins / state.closed.length * 100) : 0}% win)`)}
+        <div class="section-label">Market</div>
+        ${row("Price", fmt(price, 2))}
+        ${row("Regime", regimes[state.regime].name)}
+        ${row("ATR(14)", fmt(candle.atr))}
+        ${row("Bar delta", Math.round(candle.delta), candle.delta >= 0 ? "positive" : "negative")}
+        ${row("Cumulative delta", Math.round(candle.cvd), "blue")}
+        <div class="section-label">Volume profile</div>
+        ${row("POC", fmt(p.poc, 1), "amber")}
+        ${row("HVN levels", p.hvn.length ? p.hvn.map(x => fmt(x, 0)).join(", ") : "—", "amber")}
+        <div class="section-label">Options · simulated</div>
+        ${row("Call wall", fmt(price * 1.15, 0), "positive")}
+        ${row("Put wall", fmt(price * .91, 0), "negative")}
+        ${row("Max pain", fmt(price * 1.02, 0), "purple")}
+        <div class="disclaimer">Simulated random prices and options interest—not real market data, trading advice, or a recommendation to trade.</div>`;
+      $("#stats").innerHTML = html;
+    }
+    function draw() {
+      drawChart(); drawDelta(); drawOptions(); drawStats(); renderAccount();
+    }
+
+    $("#play").addEventListener("click", () => { state.playing = !state.playing; $("#play").textContent = state.playing ? "Pause" : "Play"; });
+    $("#speed").addEventListener("click", () => {
+      const speeds = [1, 2, 4, 8], index = speeds.indexOf(state.speed);
+      state.speed = speeds[(index + 1) % speeds.length]; $("#speed").textContent = `${state.speed}×`;
+    });
+    $("#regimes").addEventListener("click", event => {
+      const button = event.target.closest("[data-regime]");
+      if (!button) return;
+      state.regime = button.dataset.regime;
+      if (state.regime === "range") state.rangeMid = currentPrice();
+      $$("#regimes button").forEach(el => el.classList.toggle("active", el === button));
+      draw();
+    });
+    $("#lots").addEventListener("click", event => {
+      const button = event.target.closest("[data-lots]");
+      if (!button) return;
+      state.lots = Number(button.dataset.lots);
+      $$("#lots button").forEach(el => el.classList.toggle("active", el === button));
+    });
+    $("#buy").addEventListener("click", () => openTrade(1));
+    $("#sell").addEventListener("click", () => openTrade(-1));
+    $("#closeAll").addEventListener("click", () => { [...state.positions].forEach(pos => closeTrade(pos.id)); draw(); });
+    $("#resetBalance").addEventListener("click", () => {
+      state.positions = []; state.closed = []; state.balance = 100000;
+      $("#message").textContent = "Balance reset to $100,000.";
+      draw();
+    });
+    $("#stats").addEventListener("click", event => {
+      const id = Number(event.target.closest("[data-close]")?.dataset.close);
+      if (id) { closeTrade(id); draw(); }
+    });
+    $("#pump").addEventListener("click", () => triggerShock(1));
+    $("#dump").addEventListener("click", () => triggerShock(-1));
+    $("#sweepHigh").addEventListener("click", () => triggerSweep(1));
+    $("#sweepLow").addEventListener("click", () => triggerSweep(-1));
+    $("#regenerate").addEventListener("click", () => {
+      [...state.positions].forEach(pos => closeTrade(pos.id));
+      state.candles = []; state.queue = []; state.anchor = 330; state.rangeMid = 330; state.volatility = 1; state.viewOffset = 0;
+      for (let i = 0; i < 380; i++) {
+        const bar = makeCandle(state.candles.at(-1));
+        bar.cvd = (state.candles.at(-1)?.cvd || 0) + bar.delta;
+        bar.atr = state.candles.length ? (state.candles.at(-1).atr * 13 + bar.high - bar.low) / 14 : bar.high - bar.low;
+        state.candles.push(bar);
+      }
+      draw();
+    });
+    $$(".drawbar [data-tool]").forEach(button => button.addEventListener("click", () => {
+      state.tool = button.dataset.tool;
+      $$(".drawbar [data-tool]").forEach(el => el.classList.toggle("active", el === button));
+    }));
+    $("#zoomIn").addEventListener("click", () => { state.viewCount = clamp(Math.round(state.viewCount * .75), 20, 600); draw(); });
+    $("#zoomOut").addEventListener("click", () => { state.viewCount = clamp(Math.round(state.viewCount / .75), 20, 600); draw(); });
+    $("#zoomReset").addEventListener("click", () => { state.viewCount = 150; state.viewOffset = 0; draw(); });
+    const chart = $("#chart");
+    chart.addEventListener("pointermove", event => {
+      const rect = chart.getBoundingClientRect();
+      state.hover = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      if (state.drag && chartTransform) {
+        if (state.drag.start) {
+          const point = state.hover;
+          if (state.tool === "hline") state.draft = { type: "hline", price: chartTransform.high - (point.y - chartTransform.pad.top) / chartTransform.plotH * (chartTransform.high - chartTransform.low) };
+          else state.draft = { type: "trend", x1: state.drag.start.x, y1: state.drag.start.y, x2: point.x, y2: point.y };
+        } else state.viewOffset = Math.max(0, state.drag.offset + (state.drag.x - state.hover.x) / chartTransform.stepX);
+      }
+      drawChart();
+    });
+    chart.addEventListener("pointerdown", event => {
+      if (!chartTransform) return;
+      const rect = chart.getBoundingClientRect(), point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      if (state.tool === "cursor") state.drag = { x: point.x, offset: state.viewOffset };
+      else if (point.x >= chartTransform.pad.left && point.x <= chartTransform.pad.left + chartTransform.plotW) {
+        state.drag = { start: point };
+      }
+      chart.setPointerCapture(event.pointerId);
+    });
+    chart.addEventListener("pointerup", () => {
+      if (state.draft) {
+        if (state.draft.type === "hline") state.drawings.push(state.draft);
+        else if (Math.hypot(state.draft.x2 - state.draft.x1, state.draft.y2 - state.draft.y1) > 5) state.drawings.push(state.draft);
+      }
+      state.draft = null; state.drag = null; drawChart();
+    });
+    chart.addEventListener("pointerleave", () => { if (!state.drag) { state.hover = null; drawChart(); } });
+    chart.addEventListener("wheel", event => {
+      event.preventDefault();
+      if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) state.viewOffset = Math.max(0, state.viewOffset + event.deltaX / 10);
+      else state.viewCount = clamp(Math.round(state.viewCount * (event.deltaY > 0 ? 1.12 : .88)), 20, 600);
+      drawChart();
+    }, { passive: false });
+    window.addEventListener("resize", draw);
+
+    for (let i = 0; i < 380; i++) {
+      const bar = makeCandle(state.candles.at(-1));
+      bar.cvd = (state.candles.at(-1)?.cvd || 0) + bar.delta;
+      bar.atr = state.candles.length ? (state.candles.at(-1).atr * 13 + bar.high - bar.low) / 14 : bar.high - bar.low;
+      state.candles.push(bar);
+    }
+    function frame(now) {
+      if (!state.lastFrame) state.lastFrame = now;
+      const dt = Math.min(250, now - state.lastFrame);
+      state.lastFrame = now;
+      if (state.playing) {
+        state.elapsed += dt * state.speed;
+        while (state.elapsed >= 600) { state.elapsed -= 600; tick(); }
+      }
+      requestAnimationFrame(frame);
+    }
+    draw();
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
